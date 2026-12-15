@@ -10,7 +10,8 @@ const say = (text, size, weight, color, m = M, more) => Text(String(text), m, { 
 const heroSize = (value, room, most = 34) => [48, 34, 28].find(s => s <= most && [...String(value)].reduce((w, c) => w + (/[a-z .,:]/.test(c) ? 0.52 : c > '⹿' ? 1 : 0.6), 0) * s <= room * 0.92) ?? 20;
 const fits = (room, pitch, ctx) => Math.max(1, Math.floor(room / (pitch * Math.min(ctx.fontScale, 1.2)) + (ctx.fontScale > 1 ? 0.15 : 0)));
 const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
-const SYMBOLS = { ball: [[0, "M4 24a20 20 0 1 0 40 0a20 20 0 1 0-40 0"], [1, "M9.6 10.1C16.5 16 16.5 32 9.6 37.9l-2.2-2.3c5.8-5.3 5.8-17.9 0-23.2zM38.4 10.1C31.5 16 31.5 32 38.4 37.9l2.2-2.3c-5.8-5.3-5.8-17.9 0-23.2z"]] };
+// A football: a white ball, a pentagon in the middle, 5 panels round the rim and the seams between them.
+const SYMBOLS = { football: [[0, "M4 24a20 20 0 1 0 40 0a20 20 0 1 0-40 0"], [1, "M24 17L30.66 21.84L28.11 29.66L19.89 29.66L17.34 21.84ZM24 4.3L27.99 7.2L26.47 11.9L21.53 11.9L20.01 7.2ZM42.74 17.91L41.21 22.61L36.27 22.61L34.75 17.91L38.74 15.01ZM35.58 39.94L30.64 39.94L29.12 35.24L33.11 32.34L37.11 35.24ZM12.42 39.94L10.89 35.24L14.89 32.34L18.88 35.24L17.36 39.94ZM5.26 17.91L9.26 15.01L13.25 17.91L11.73 22.61L6.79 22.61ZM24.8 17.4L24.8 11.6L23.2 11.6L23.2 17.4ZM30.52 22.72L36.04 20.93L35.55 19.41L30.03 21.2ZM27.23 29.81L30.64 34.5L31.94 33.56L28.53 28.87ZM19.47 28.87L16.06 33.56L17.36 34.5L20.77 29.81ZM17.97 21.2L12.45 19.41L11.96 20.93L17.48 22.72Z"]] };
 const symbol = (name, s, tones, modifier = M) => Canvas(modifier.size(s), { viewport: [48, 48] }, d => (SYMBOLS[name] ?? []).forEach(([t, p]) => d.drawPath({ path: Path(p), color: tones[t] })));
 // DATES
 const DAY = 86400000;
@@ -26,7 +27,7 @@ const dayOf = (when, zone) => {
 };
 const daysUntil = (when, now, zone) => dayOf(when, zone) - dayOf(now, zone);
 
-const ball = s => symbol("ball", s, [K.accent, K.seam], M.semantics({ contentDescription: "Football" }));
+const ball = s => symbol("football", s, [K.ink, K.seam], M.semantics({ contentDescription: "Football" }));
 
 widget = {
   initialState: { games: [], loaded: 0 },
@@ -69,13 +70,15 @@ widget = {
     const dayN = g => daysUntil(g.at, ctx.now, zone), soon = games.filter(g => dayN(g) < 28);
 
     // Narrow sizes: every match is a card in one list, the next one first, with how soon.
+    const oneLine = W - 2 * E >= 130, pitchC = 96;   // from 130 wide the date and the time share 1 line, and the competition gets one
     const card = k => (i, g) => col(M.fillMaxWidth().fillParentMaxHeight(1 / k).clickable(openUrl(g.url)), 4,
       say((g.home ? "vs " : "at ") + g.opp, 15, SemiBold, K.ink, M, { maxLines: 2 }),
       i === 0 ? say(when(g), 13, SemiBold, K.ink) : null,
-      say(date(g), 13, Normal, K.soft), say(time(g), 13, Normal, K.soft));
+      oneLine ? say(date(g, { day: "numeric", month: "short" }) + ", " + time(g), 13, Normal, K.soft) : say(date(g), 13, Normal, K.soft),
+      oneLine ? say(g.comp, 13, Normal, K.soft) : say(time(g), 13, Normal, K.soft));
     const cards = (m, k) => games.length ? LazyColumn(m, itemsIndexed(games, { key: (i, g) => g.id }, card(k))) : col(m, 0, say(empty, 15, SemiBold, K.ink, M, { maxLines: 2 }));
     const narrowView = withRefresh => {
-      const s = W >= 150 ? 40 : 28, k = fits(H - E - s - 8 - 8, 96, ctx);
+      const s = W >= 150 ? 40 : 28, k = fits(H - E - s - 8 - 8, pitchC, ctx);
       return root(col(M.fillMaxSize().padding({ top: withRefresh ? 12 : E }), 8,
         Row(M.fillMaxWidth().padding({ start: E, end: withRefresh ? 8 : E }), { verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(8) }, ball(s), say("Chelsea", 15, SemiBold, K.ink, M.weight(1)), withRefresh ? refresh : null),
         cards(M.weight(1).fillMaxWidth().padding({ horizontal: E, bottom: 8 }), k)));
@@ -104,12 +107,11 @@ widget = {
 
     if (f === "small") return narrowView(false);
     if (f === "tall") {
-      const k = fits(H - 44 - 8 - 84 - 16, 96, ctx);
+      const k = fits(H - 44 - 8 - 40 - 16, pitchC, ctx);
       return root(col(M.fillMaxSize(), 8, label(M, true),
         cards(M.weight(1).fillMaxWidth().padding({ horizontal: E }), k),
-        col(M.fillMaxWidth().padding({ start: E, end: E, bottom: 16 }), 4,
-          Row({ verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(8) }, ball(40), say(soon.length, 28, Bold, K.ink)),
-          say(soon.length === 1 ? "match in 4 weeks" : "matches in 4 weeks", 13, Normal, K.soft, M, { maxLines: 2 }))));
+        Row(M.fillMaxWidth().padding({ start: E, end: E, bottom: 16 }), { verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(8) },
+          ball(40), say(soon.length + " in 4 weeks", 13, Normal, K.soft, M.weight(1), { maxLines: 2 }))));
     }
     if (H < 160) return root(Row(M.fillMaxSize().padding({ start: E, end: 8, vertical: 8 }), { verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(12) },
       ball(56), col(M.weight(1).clickable(openUrl(next?.url ?? null)), 2, say("Chelsea · " + (next ? when(next) : "fixtures"), 13, Normal, K.soft, M, { maxLines: 2 }),
